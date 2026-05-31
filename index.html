@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>サクサク家計簿</title>
+    <style>
+        :root {
+            --primary: #4CAF50;
+            --bg: #f4f7f6;
+            --text: #333;
+            --border: #ddd;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', Meiryo, sans-serif; touch-action: manipulation; }
+
+        /* 【最強の固定設定】画面全体を四隅にピン留めして絶対にズラさない */
+        html, body {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            position: fixed; /* ここが重要：画面を完全に固定 */
+            overflow: hidden;
+            background-color: var(--bg); color: var(--text);
+            overscroll-behavior: none;
+        }
+
+        /* アプリのメイン画面（ここだけスクロール可能にする） */
+        .app-container {
+            width: 100%; height: 100%;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 30px;
+        }
+
+        /* ヘッダー部（合計金額） */
+        .header { background: #fff; padding: 20px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.1); position: sticky; top: 0; z-index: 10; }
+        .header h1 { margin: 0; font-size: 1.2rem; color: #666; }
+        .total-amount { font-size: 2.5rem; font-weight: bold; color: var(--primary); margin-top: 5px; }
+
+        /* タブ */
+        .tabs { display: flex; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--border); }
+        .tab { flex: 1; min-width: 80px; padding: 15px 10px; text-align: center; font-weight: bold; color: #888; cursor: pointer; white-space: nowrap; }
+        .tab.active { color: var(--primary); border-bottom: 3px solid var(--primary); }
+
+        /* 項目ボタン一覧 */
+        .items-container { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 15px; }
+        .item-btn { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 15px 5px; font-size: 1rem; text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,0.05); cursor: pointer; transition: 0.1s; }
+        .item-btn:active { background: #e8f5e9; border-color: var(--primary); transform: scale(0.98); }
+
+        /* 入力モーダル（テンキー部分） */
+        .numpad-overlay { display: none; position: fixed; bottom: 0; left: 0; width: 100%; background: #fff; box-shadow: 0 -5px 15px rgba(0,0,0,0.1); z-index: 20; padding: 15px; padding-bottom: max(15px, env(safe-area-inset-bottom)); border-top-left-radius: 20px; border-top-right-radius: 20px; animation: slideUp 0.2s ease-out; }
+        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+        .input-display { display: flex; justify-content: space-between; align-items: center; background: #f9f9f9; padding: 15px; border-radius: 10px; margin-bottom: 15px; font-size: 1.5rem; font-weight: bold; }
+        .input-display span.target-item { font-size: 1.1rem; color: #666; }
+        .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .numpad button { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 1.5rem; font-weight: bold; cursor: pointer; }
+        .numpad button:active { background: #eee; }
+        .numpad .btn-clear { color: #f44336; }
+        .numpad .btn-save { background: var(--primary); color: #fff; grid-column: span 3; border: none; font-size: 1.2rem; padding: 15px; margin-top: 5px; }
+
+        /* 履歴リスト */
+        .history { padding: 15px; }
+        .history-title { font-size: 1rem; color: #666; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
+        .history-list { list-style: none; padding: 0; margin: 0; }
+        .history-item { display: flex; justify-content: space-between; background: #fff; padding: 15px; margin-bottom: 10px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+        .history-item .details { display: flex; flex-direction: column; }
+        .history-item .date { font-size: 0.8rem; color: #999; }
+        .history-item .name { font-size: 1rem; font-weight: bold; margin-top: 3px; }
+        .history-item .price { font-size: 1.2rem; font-weight: bold; color: var(--primary); }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <div class="header">
+            <h1>今月の合計</h1>
+            <div class="total-amount">¥<span id="total-sum">0</span></div>
+        </div>
+        <div class="tabs" id="tabs-container"></div>
+        <div class="items-container" id="items-container"></div>
+        <div class="history">
+            <div class="history-title">記録履歴</div>
+            <ul class="history-list" id="history-list"></ul>
+        </div>
+    </div>
+
+    <div class="numpad-overlay" id="numpad-overlay">
+        <div class="input-display">
+            <span class="target-item" id="target-item-name">項目名</span>
+            <span>¥<span id="current-input">0</span></span>
+        </div>
+        <div class="numpad">
+            <button onclick="pressKey('7')">7</button>
+            <button onclick="pressKey('8')">8</button>
+            <button onclick="pressKey('9')">9</button>
+            <button onclick="pressKey('4')">4</button>
+            <button onclick="pressKey('5')">5</button>
+            <button onclick="pressKey('6')">6</button>
+            <button onclick="pressKey('1')">1</button>
+            <button onclick="pressKey('2')">2</button>
+            <button onclick="pressKey('3')">3</button>
+            <button class="btn-clear" onclick="pressKey('C')">C</button>
+            <button onclick="pressKey('0')">0</button>
+            <button class="btn-clear" onclick="cancelInput()">閉じる</button>
+            <button class="btn-save" onclick="saveData()">記録する</button>
+        </div>
+    </div>
+
+    <script>
+        const categoryData = {
+            "食品": ["野菜", "肉", "魚", "卵", "牛乳", "フルーツ", "ヨーグルト", "米", "お菓子"],
+            "生活用品": ["洗剤", "トイレットペーパー", "ゴミ袋", "シャンプー", "ティッシュ", "電池"],
+            "光熱費": ["電気代", "ガス代", "水道代"],
+            "衣服": ["普段着", "仕事着", "靴", "下着", "クリーニング"]
+        };
+
+        let currentTotal = 0;
+        let historyData = [];
+        let activeTab = "食品";
+        let selectedItemName = "";
+        let inputValue = "0";
+
+        function init() {
+            // ローカルストレージ（ブラウザの金庫）からデータを読み込む
+            const savedTotal = localStorage.getItem('sakuKakeiboTotal');
+            const savedHistory = localStorage.getItem('sakuKakeiboHistory');
+
+            if (savedTotal) {
+                currentTotal = parseInt(savedTotal);
+            }
+            if (savedHistory) {
+                historyData = JSON.parse(savedHistory);
+            }
+
+            document.getElementById('total-sum').innerText = currentTotal.toLocaleString();
+
+            renderTabs();
+            renderItems(activeTab);
+            renderHistory();
+        }
+
+        function renderTabs() {
+            const tabsContainer = document.getElementById('tabs-container');
+            tabsContainer.innerHTML = "";
+            for (const category in categoryData) {
+                const tab = document.createElement('div');
+                tab.className = `tab ${category === activeTab ? 'active' : ''}`;
+                tab.innerText = category;
+                tab.onclick = () => {
+                    activeTab = category;
+                    renderTabs();
+                    renderItems(category);
+                };
+                tabsContainer.appendChild(tab);
+            }
+        }
+
+        function renderItems(category) {
+            const itemsContainer = document.getElementById('items-container');
+            itemsContainer.innerHTML = "";
+            categoryData[category].forEach(item => {
+                const btn = document.createElement('button');
+                btn.className = 'item-btn';
+                btn.innerText = item;
+                btn.onclick = () => openNumpad(item);
+                itemsContainer.appendChild(btn);
+            });
+        }
+
+        function renderHistory() {
+            const historyList = document.getElementById('history-list');
+            historyList.innerHTML = "";
+            historyData.forEach(item => {
+                const li = document.createElement('li');
+                li.className = 'history-item';
+                li.innerHTML = `
+                    <div class="details">
+                        <span class="date">${item.date} - ${item.category}</span>
+                        <span class="name">${item.name}</span>
+                    </div>
+                    <div class="price">¥${item.amount.toLocaleString()}</div>
+                `;
+                historyList.appendChild(li);
+            });
+        }
+
+        function openNumpad(itemName) {
+            selectedItemName = itemName;
+            inputValue = "0";
+            document.getElementById('target-item-name').innerText = itemName;
+            updateInputDisplay();
+            document.getElementById('numpad-overlay').style.display = 'block';
+        }
+
+        function cancelInput() {
+            document.getElementById('numpad-overlay').style.display = 'none';
+        }
+
+        function pressKey(key) {
+            if (key === 'C') {
+                inputValue = "0";
+            } else {
+                if (inputValue === "0") {
+                    inputValue = key;
+                } else {
+                    if(inputValue.length < 7) {
+                        inputValue += key;
+                    }
+                }
+            }
+            updateInputDisplay();
+        }
+
+        function updateInputDisplay() {
+            document.getElementById('current-input').innerText = parseInt(inputValue).toLocaleString();
+        }
+
+        function saveData() {
+            const amount = parseInt(inputValue);
+            if (amount === 0) {
+                cancelInput();
+                return;
+            }
+
+            currentTotal += amount;
+            document.getElementById('total-sum').innerText = currentTotal.toLocaleString();
+
+            const now = new Date();
+            const dateStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+
+            historyData.unshift({
+                date: dateStr,
+                category: activeTab,
+                name: selectedItemName,
+                amount: amount
+            });
+
+            // データをiPhoneに保存
+            localStorage.setItem('sakuKakeiboTotal', currentTotal);
+            localStorage.setItem('sakuKakeiboHistory', JSON.stringify(historyData));
+
+            renderHistory();
+            cancelInput();
+        }
+
+        init();
+    </script>
+</body>
+</html>
